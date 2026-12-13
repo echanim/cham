@@ -1,32 +1,32 @@
 <!doctype html>
 <html lang="ko">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="robots" content="noindex, nofollow">
-  <title>플래너 열기</title>
-  <style>body{font:16px -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;background:#f6f7f5;color:#252b29;display:grid;place-items:center;min-height:100vh;margin:0}main{max-width:28rem;padding:2rem;text-align:center}a{display:inline-block;padding:.8rem 1.2rem;background:#60846c;color:white;border-radius:.7rem;text-decoration:none}a[hidden]{display:none}</style>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>플래너 열기</title>
+<style>body{font:16px -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;background:#f6f7f5;color:#252b29;display:grid;place-items:center;min-height:100vh;margin:0}main{max-width:28rem;padding:2rem;text-align:center}a{display:inline-block;padding:.8rem 1.2rem;background:#60846c;color:white;border-radius:.7rem;text-decoration:none}a[hidden]{display:none}</style>
 </head>
 <body>
-  <main>
-    <h1>플래너 열기</h1>
-    <p id="message">연결 중입니다.</p>
-    <a id="open" hidden>플래너 열기</a>
-  </main>
-  <script>
-    const endpoint = 'https://script.google.com/macros/s/AKfycbxXkfDDWUwXXJi64Ewv-qyoVfUxmQw-CdpjUDa13F_UA7UH8v-9BoTSCNbXc9I36TcK/exec';
-    const key = new URLSearchParams(location.hash.slice(1)).get('key');
-    const message = document.getElementById('message');
-    const open = document.getElementById('open');
-    if (key && /^[0-9a-f-]{72}$/.test(key)) {
-      const target = endpoint + '?key=' + encodeURIComponent(key);
-      open.href = target;
-      open.hidden = false;
-      message.textContent = '앱으로 이동합니다. 자동으로 열리지 않으면 아래 버튼을 누르세요.';
-      location.replace(target);
-    } else {
-      message.textContent = '전용 접속 링크로 열어 주세요.';
-    }
-  </script>
+<main><h1>플래너 열기</h1><p id="message">연결 중입니다.</p><a id="open" hidden>플래너 열기</a></main>
+<script>
+const endpoint = 'https://script.google.com/macros/s/AKfycbxXkfDDWUwXXJi64Ewv-qyoVfUxmQw-CdpjUDa13F_UA7UH8v-9BoTSCNbXc9I36TcK/exec';
+const params = new URLSearchParams(location.hash.slice(1));
+const supplied = params.get('key');
+const valid = key => !!key && /^[0-9a-f-]{72}$/.test(key);
+if (valid(supplied)) localStorage.setItem('planner-access-key', supplied);
+const key = valid(supplied) ? supplied : localStorage.getItem('planner-access-key');
+const message = document.getElementById('message');
+const open = document.getElementById('open');
+if (valid(key)) {
+  const target = endpoint + '?key=' + encodeURIComponent(key);
+  open.href = target;
+  open.hidden = false;
+  message.textContent = '앱으로 이동합니다. 자동으로 열리지 않으면 아래 버튼을 누르세요.';
+  location.replace(target);
+} else {
+  message.textContent = '이 기기에서 처음 열 때는 전용 접속 링크가 필요합니다.';
+}
+</script>
 </body>
 </html>
