@@ -9,6 +9,6 @@
 </head>
 <body>
 <main><h1>플래너 열기</h1><p>앱으로 이동합니다. 자동으로 열리지 않으면 아래 버튼을 누르세요.</p><a id="open" href="https://script.google.com/macros/s/AKfycbxXkfDDWUwXXJi64Ewv-qyoVfUxmQw-CdpjUDa13F_UA7UH8v-9BoTSCNbXc9I36TcK/exec">플래너 열기</a></main>
-<script>location.replace(document.getElementById('open').href)</script>
+<script>const link=document.getElementById("open");const url=new URL(link.href);url.searchParams.set("v",Date.now().toString());link.href=url.href;location.replace(url.href)</script>
 </body>
 </html>
