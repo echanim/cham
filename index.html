@@ -172,13 +172,13 @@ async function dfFinishOwnerLogin(r){
 function dfAccountField(label,id,kind="text",extra=""){return '<label class="field">'+label+'<input id="'+id+'" type="'+kind+'" '+extra+'></label>'}
 function dfConnectionScreen(message=""){
  const gate=$("#pinGate");gate.style.display="grid";
- gate.innerHTML='<section class="gate-card df-account-box"><h2>Dayflow · 나의 일정</h2><form id="dfOwnerLogin" class="df-account-form">'+dfAccountField("아이디","dfOwnerUser","text",'required minlength="3" maxlength="32" autocomplete="username" autocapitalize="none" spellcheck="false"')+dfAccountField("비밀번호","dfOwnerPass","password",'required maxlength="128" autocomplete="current-password"')+'<button class="primary" type="submit" id="dfOwnerLoginBtn">로그인</button></form><small id="dfApiError" role="status" class="danger">'+E(message)+'</small><button type="button" id="dfOwnerSetupBtn">전용 계정 만들기 / 복구</button><details class="df-account-recovery"><summary>기존 접속 키로 연결</summary><form class="df-account-form" id="dfApiForm">'+dfAccountField("복구용 운영 접속 키","dfApiKey","password",'required autocomplete="off" maxlength="96"')+'<button type="submit" id="dfConnect">키로 연결</button></form></details><small class="muted">최초 로그인 후 이 브라우저에서 유지됩니다.</small></section>';
+ gate.innerHTML='<section class="gate-card df-account-box"><h2>Dayflow · 나의 일정</h2><form id="dfOwnerLogin" class="df-account-form">'+dfAccountField("아이디","dfOwnerUser","text",'required minlength="3" maxlength="32" autocomplete="username" autocapitalize="none" spellcheck="false"')+dfAccountField("비밀번호","dfOwnerPass","password",'required maxlength="128" autocomplete="current-password"')+'<button class="primary" type="submit" id="dfOwnerLoginBtn">로그인</button></form><small id="dfApiError" role="status" class="danger">'+E(message)+'</small><button type="button" id="dfOwnerSetupBtn">계정 비상 복구</button><details class="df-account-recovery"><summary>비상용 키로 연결</summary><form class="df-account-form" id="dfApiForm">'+dfAccountField("복구용 운영 접속 키","dfApiKey","password",'required autocomplete="off" maxlength="96"')+'<button type="submit" id="dfConnect">키로 연결</button></form></details><small class="muted">최초 로그인 후 이 브라우저에서 유지됩니다.</small></section>';
  $("#dfOwnerSetupBtn").onclick=()=>{if(!dfConnecting)dfAccountSetup(false)};
  $("#dfOwnerLogin").addEventListener("submit",async e=>{
   e.preventDefault();if(dfConnecting)return;dfConnecting=true;$("#dfOwnerLoginBtn").disabled=true;$("#dfApiError").textContent="로그인 확인 중…";
   try{
    const username=dfOwnerName($("#dfOwnerUser").value),password=$("#dfOwnerPass").value,c=await dfApiRequest("/api/owner/config");
-   if(!c.configured)throw Error("아직 전용 계정을 만들지 않았습니다. 계정 만들기에서 최초 등록하세요.");
+   if(!c.configured)throw Error("아직 전용 계정이 없습니다. 이미 연결된 기기의 설정에서 최초 계정을 만드세요.");
    const proof=await dfOwnerProof(password,c.salt,c.iterations),r=await dfApiRequest("/api/owner/login","POST",{username,proof});
    $("#dfOwnerPass").value="";await dfFinishOwnerLogin(r);
   }catch(e){if($("#dfApiError"))$("#dfApiError").textContent=e.message||"로그인 실패"}
@@ -194,21 +194,21 @@ function dfConnectionScreen(message=""){
   }finally{dfConnecting=false;if($("#dfConnect"))$("#dfConnect").disabled=false}
  });
 }
-function dfAccountSetup(inModal){
- const html='<div class="df-account-box"><h2>전용 계정 만들기 / 복구</h2><p class="muted">기존 운영 접속 키로 본인임을 확인합니다. 이미 등록된 계정을 복구하면 기존 전용 계정 로그인은 만료됩니다.</p><form class="df-account-form" id="dfOwnerSetupForm">'+dfAccountField("복구용 운영 접속 키","dfOwnerRecovery","password",'required autocomplete="off" maxlength="96"')+dfAccountField("새 아이디","dfOwnerNewUser","text",'required minlength="3" maxlength="32" autocomplete="username" autocapitalize="none" spellcheck="false"')+dfAccountField("새 비밀번호 (12자 이상)","dfOwnerNewPass","password",'required minlength="12" maxlength="128" autocomplete="new-password"')+dfAccountField("비밀번호 확인","dfOwnerConfirm","password",'required minlength="12" maxlength="128" autocomplete="new-password"')+'<small id="dfOwnerStatus" role="status" class="danger"></small><div class="actions"><button type="button" id="dfOwnerSetupBack">뒤로</button><button class="primary" type="submit" id="dfOwnerSetupSubmit">계정 저장</button></div></form></div>';
+function dfAccountSetup(inModal,recovery=!inModal){
+ const html='<div class="df-account-box"><h2>'+(recovery?"전용 계정 비상 복구":"전용 계정 만들기")+'</h2><p class="muted">'+(recovery?"Google Drive의 Data_Backup에 보관된 비상 복구 키로 계정을 복구합니다. 기존 계정 로그인은 만료됩니다.":"현재 연결된 기기에서 아이디와 비밀번호만 등록하세요.")+'</p><form class="df-account-form" id="dfOwnerSetupForm">'+(recovery?dfAccountField("비상 복구 키","dfOwnerRecovery","password",'required autocomplete="off" maxlength="96"') : "")+dfAccountField("새 아이디","dfOwnerNewUser","text",'required minlength="3" maxlength="32" autocomplete="username" autocapitalize="none" spellcheck="false"')+dfAccountField("새 비밀번호 (12자 이상)","dfOwnerNewPass","password",'required minlength="12" maxlength="128" autocomplete="new-password"')+dfAccountField("비밀번호 확인","dfOwnerConfirm","password",'required minlength="12" maxlength="128" autocomplete="new-password"')+'<small id="dfOwnerStatus" role="status" class="danger"></small><div class="actions"><button type="button" id="dfOwnerSetupBack">뒤로</button><button class="primary" type="submit" id="dfOwnerSetupSubmit">계정 저장</button></div></form></div>';
  if(inModal)show(html);else{$("#pinGate").style.display="grid";$("#pinGate").innerHTML='<section class="gate-card">'+html+'</section>'}
  $("#dfOwnerSetupBack").onclick=()=>{if(!dfDevicePending&&!dfConnecting){if(inModal)dfOwnerAccount();else dfConnectionScreen()}};
  $("#dfOwnerSetupForm").addEventListener("submit",async e=>{
   e.preventDefault();if(dfDevicePending||dfConnecting||(ready&&(dirty||saving))){$("#dfOwnerStatus").textContent="저장/인증 완료 후 다시 시도하세요.";return}
   let key,username,password;try{
-   key=$("#dfOwnerRecovery").value.trim().toLowerCase();if(!/^[a-f0-9]{96}$/.test(key))throw Error("복구 키 96자리를 확인하세요.");
+   key=recovery?$("#dfOwnerRecovery").value.trim().toLowerCase():authToken;if(recovery&&!/^[a-f0-9]{96}$/.test(key))throw Error("비상 복구 키 96자리를 확인하세요.");if(!key)throw Error("인증된 기기에서 등록하세요.");
    username=dfOwnerName($("#dfOwnerNewUser").value);password=$("#dfOwnerNewPass").value;dfOwnerPassword(password,$("#dfOwnerConfirm").value);
   }catch(e){$("#dfOwnerStatus").textContent=e.message;return}
-  if(!confirm("전용 계정을 등록 또는 재설정할까요? 기존 일정과 메모는 변경되지 않으며 기존 전용 계정 로그인은 해제됩니다."))return;
+  if(!confirm(recovery?"전용 계정을 복구할까요? 기존 일정 및 메모는 유지되고 기존 계정 로그인은 해제됩니다.":"전용 계정을 등록할까요? 기존 일정과 메모는 그대로 유지됩니다."))return;
   dfDevicePending=true;$("#dfOwnerSetupSubmit").disabled=true;$("#dfOwnerStatus").textContent="계정 저장 중…";
   try{
    const salt=dfHex(crypto.getRandomValues(new Uint8Array(32))),proof=await dfOwnerProof(password,salt),r=await dfApiRequest("/api/owner/setup","POST",{username,salt,proof},key);
-   $("#dfOwnerRecovery").value="";$("#dfOwnerNewPass").value="";$("#dfOwnerConfirm").value="";
+   if($("#dfOwnerRecovery"))$("#dfOwnerRecovery").value="";$("#dfOwnerNewPass").value="";$("#dfOwnerConfirm").value="";
    await dfFinishOwnerLogin(r);
   }catch(e){if($("#dfOwnerStatus"))$("#dfOwnerStatus").textContent=e.message||"계정 저장 실패"}
   finally{dfDevicePending=false;if($("#dfOwnerSetupSubmit"))$("#dfOwnerSetupSubmit").disabled=false}
@@ -220,7 +220,7 @@ async function dfOwnerAccount(){
  try{
   const c=await req("/api/owner/manage");if(!modal.open||!ready)return;
   if(!c.configured){show('<div class="df-account-box"><h2>전용 계정 관리</h2><p class="muted">아직 전용 계정이 등록되지 않았습니다.</p><div class="actions"><button data-action="close">닫기</button><button type="button" class="primary" id="dfOwnerSetupNow">전용 계정 만들기</button></div></div>');$("#dfOwnerSetupNow").onclick=()=>dfAccountSetup(true);return}
-  show('<div class="df-account-box"><h2>전용 계정 관리</h2><form class="df-account-form" id="dfOwnerManageForm"><p class="muted">현재 아이디: '+E(c.username)+'</p>'+dfAccountField("현재 비밀번호","dfOwnerCurrent","password",'required maxlength="128" autocomplete="current-password"')+dfAccountField("아이디 변경","dfOwnerChangeUser","text",'required minlength="3" maxlength="32" autocapitalize="none" spellcheck="false" value="'+E(c.username)+'"')+dfAccountField("새 비밀번호 (변경할 때만)","dfOwnerChangePass","password",'minlength="12" maxlength="128" autocomplete="new-password"')+dfAccountField("새 비밀번호 확인","dfOwnerChangeConfirm","password",'maxlength="128" autocomplete="new-password"')+'<small id="dfOwnerManageStatus" role="status" class="danger"></small><div class="actions"><button class="primary" type="submit">변경 저장</button><button type="button" id="dfOwnerOtherLogout">다른 기기 연결 해제</button></div></form><div class="actions"><button type="button" id="dfOwnerResetBtn">복구 키로 재설정</button><button type="button" class="danger" id="dfOwnerDeleteBtn">전용 계정 삭제</button><button data-action="close">닫기</button></div><small class="muted">계정 삭제는 일정·할 일·메모를 삭제하지 않습니다.</small></div>');
+  show('<div class="df-account-box"><h2>전용 계정 관리</h2><form class="df-account-form" id="dfOwnerManageForm"><p class="muted">현재 아이디: '+E(c.username)+'</p>'+dfAccountField("현재 비밀번호","dfOwnerCurrent","password",'required maxlength="128" autocomplete="current-password"')+dfAccountField("아이디 변경","dfOwnerChangeUser","text",'required minlength="3" maxlength="32" autocapitalize="none" spellcheck="false" value="'+E(c.username)+'"')+dfAccountField("새 비밀번호 (변경할 때만)","dfOwnerChangePass","password",'minlength="12" maxlength="128" autocomplete="new-password"')+dfAccountField("새 비밀번호 확인","dfOwnerChangeConfirm","password",'maxlength="128" autocomplete="new-password"')+'<small id="dfOwnerManageStatus" role="status" class="danger"></small><div class="actions"><button class="primary" type="submit">변경 저장</button><button type="button" id="dfOwnerOtherLogout">다른 기기 연결 해제</button></div></form><div class="actions"><button type="button" id="dfOwnerResetBtn">비상 복구</button><button type="button" class="danger" id="dfOwnerDeleteBtn">전용 계정 삭제</button><button data-action="close">닫기</button></div><small class="muted">계정 삭제는 일정·할 일·메모를 삭제하지 않습니다.</small></div>');
   async function change(action){
    if(dfDevicePending||dirty||saving){$("#dfOwnerManageStatus").textContent="저장 완료 후 다시 시도하세요.";return}
    const current=$("#dfOwnerCurrent").value;if(!current){$("#dfOwnerManageStatus").textContent="현재 비밀번호를 입력하세요.";return}
@@ -239,7 +239,7 @@ async function dfOwnerAccount(){
    }catch(e){if($("#dfOwnerManageStatus"))$("#dfOwnerManageStatus").textContent=e.message||"계정 처리 실패"}
    finally{dfDevicePending=false}
   }
-  $("#dfOwnerManageForm").onsubmit=e=>{e.preventDefault();change("update")};$("#dfOwnerOtherLogout").onclick=()=>change("revokeOthers");$("#dfOwnerDeleteBtn").onclick=()=>change("remove");$("#dfOwnerResetBtn").onclick=()=>{if(!dfDevicePending)dfAccountSetup(true)};
+  $("#dfOwnerManageForm").onsubmit=e=>{e.preventDefault();change("update")};$("#dfOwnerOtherLogout").onclick=()=>change("revokeOthers");$("#dfOwnerDeleteBtn").onclick=()=>change("remove");$("#dfOwnerResetBtn").onclick=()=>{if(!dfDevicePending)dfAccountSetup(true,true)};
  }catch(e){if(modal.open)show('<div class="df-account-box"><h2>전용 계정 관리</h2><p class="danger">'+E(e.message)+'</p><button data-action="close">닫기</button></div>')}
 }
 let dfApiLastError="";
