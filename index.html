@@ -163,7 +163,7 @@ function dfUseDevice(r){
 }
 async function dfFinishOwnerLogin(r){
  const persisted=dfUseDevice(r);dfPreviewEnabled=false;
- if(!ready)await boot();
+ if(!ready){if($("#dfApiError"))$("#dfApiError").textContent="데이터 불러오는 중…";await boot(r.initialState)}
  if(!ready)throw Error(dfApiLastError||"운영 데이터 연결에 실패했습니다.");
  $("#pinGate").style.display="none";
  if(modal.open)modal.close();
@@ -172,16 +172,17 @@ async function dfFinishOwnerLogin(r){
 function dfAccountField(label,id,kind="text",extra=""){return '<label class="field">'+label+'<input id="'+id+'" type="'+kind+'" '+extra+'></label>'}
 function dfConnectionScreen(message=""){
  const gate=$("#pinGate");gate.style.display="grid";
+ let cfgPromise=null;const getCfg=()=>cfgPromise||(cfgPromise=dfApiRequest("/api/owner/config").catch(e=>{cfgPromise=null;throw e}));
  gate.innerHTML='<section class="gate-card df-account-box"><h2>Dayflow · 나의 일정</h2><form id="dfOwnerLogin" class="df-account-form">'+dfAccountField("아이디","dfOwnerUser","text",'required minlength="3" maxlength="32" autocomplete="username" autocapitalize="none" spellcheck="false"')+dfAccountField("비밀번호","dfOwnerPass","password",'required autocomplete="current-password"')+'<button class="primary" type="submit" id="dfOwnerLoginBtn">로그인</button></form><small id="dfApiError" role="status" class="danger">'+E(message)+'</small><button type="button" id="dfOwnerCreateBtn">전용 계정 만들기</button><button type="button" id="dfOwnerSetupBtn">계정 비상 복구</button><details class="df-account-recovery"><summary>비상용 키로 연결</summary><form class="df-account-form" id="dfApiForm">'+dfAccountField("복구용 운영 접속 키","dfApiKey","password",'required autocomplete="off" maxlength="96"')+'<button type="submit" id="dfConnect">키로 연결</button></form></details><small class="muted">최초 로그인 후 이 브라우저에서 유지됩니다.</small></section>';
- $("#dfOwnerCreateBtn").onclick=()=>{if(!dfConnecting)dfAccountSetup(false,false)};$("#dfOwnerSetupBtn").onclick=()=>{if(!dfConnecting)dfAccountSetup(false,true)};dfApiRequest("/api/owner/config").then(c=>{if(c.configured&&$("#dfOwnerCreateBtn"))$("#dfOwnerCreateBtn").hidden=true}).catch(()=>{});
+ $("#dfOwnerCreateBtn").onclick=()=>{if(!dfConnecting)dfAccountSetup(false,false)};$("#dfOwnerSetupBtn").onclick=()=>{if(!dfConnecting)dfAccountSetup(false,true)};getCfg().then(c=>{if(c.configured&&$("#dfOwnerCreateBtn"))$("#dfOwnerCreateBtn").hidden=true}).catch(()=>{});
  $("#dfOwnerLogin").addEventListener("submit",async e=>{
   e.preventDefault();if(dfConnecting)return;dfConnecting=true;$("#dfOwnerLoginBtn").disabled=true;$("#dfApiError").textContent="로그인 확인 중…";
   try{
-   const username=dfOwnerName($("#dfOwnerUser").value),password=$("#dfOwnerPass").value,c=await dfApiRequest("/api/owner/config");
+   const username=dfOwnerName($("#dfOwnerUser").value),password=$("#dfOwnerPass").value,c=await getCfg();
    if(!c.configured)throw Error("아직 전용 계정이 없습니다. 전용 계정 만들기에서 이메일 승인 후 등록하세요.");
-   const proof=await dfOwnerProof(password,c.salt,c.iterations),r=await dfApiRequest("/api/owner/login","POST",{username,proof});
+   const proof=await dfOwnerProof(password,c.salt,c.iterations),r=await dfApiRequest("/api/owner/login","POST",{username,proof,includeState:true});
    $("#dfOwnerPass").value="";await dfFinishOwnerLogin(r);
-  }catch(e){if($("#dfApiError"))$("#dfApiError").textContent=e.message||"로그인 실패"}
+  }catch(e){cfgPromise=null;if($("#dfApiError"))$("#dfApiError").textContent=e.message||"로그인 실패"}
   finally{dfConnecting=false;if($("#dfOwnerLoginBtn"))$("#dfOwnerLoginBtn").disabled=false}
  });
  $("#dfApiForm").addEventListener("submit",async e=>{
@@ -237,8 +238,10 @@ async function dfOwnerAccount(){
    if(action==="update"&&!confirm("계정 정보를 변경할까요? 다른 전용 계정 로그인은 만료됩니다."))return;
    dfDevicePending=true;$("#dfOwnerManageStatus").textContent="계정 처리 중…";
    try{
-    const currentProof=await dfOwnerProof(current,c.salt,c.iterations),body={action,currentProof};
-    if(action==="update"){body.username=username;if(newPassword){body.newSalt=dfHex(crypto.getRandomValues(new Uint8Array(32)));body.newProof=await dfOwnerProof(newPassword,body.newSalt)}}
+    const newSalt=action==="update"&&newPassword?dfHex(crypto.getRandomValues(new Uint8Array(32))):null;
+    const [currentProof,newProof]=await Promise.all([dfOwnerProof(current,c.salt,c.iterations),newSalt?dfOwnerProof(newPassword,newSalt):Promise.resolve(null)]),body={action,currentProof};
+    if(action==="update"){body.username=username;if(newSalt){body.newSalt=newSalt;body.newProof=newProof}}
+    if($("#dfOwnerManageStatus"))$("#dfOwnerManageStatus").textContent="서버에 변경사항 적용 중…";
     const r=await req("/api/owner/manage","POST",body);
     if(action==="update"){await dfFinishOwnerLogin(r)}
     if(action==="revokeOthers"){$("#dfOwnerCurrent").value="";$("#dfOwnerManageStatus").textContent="다른 기기 연결 해제 완료 ("+r.revokedOthers+"개).";toast("다른 기기 연결 해제 완료")}
@@ -309,11 +312,11 @@ function dfSafeStartupRender(){
  if(dfBootPhase==="failed"){const retry=document.createElement("button");retry.type="button";retry.textContent="다시 연결";retry.addEventListener("click",()=>boot());banner.append(retry)}
  app.innerHTML="";app.append(banner);return false;
 }
-async function boot(){
+async function boot(initialResponse=null){
  if(dfBootBusy)return;
  dfBootBusy=true;ready=false;dfBootPhase="loading";
  try{
-  const preload=null;
+  const preload=dfStateResponseValid(initialResponse)?initialResponse:null;
   // 선로드가 있을 때 GET 및 미리보기 중복 렌더링을 생략한다.
   const request=preload?Promise.resolve(preload):req("/api/state");
   if(!preload){
