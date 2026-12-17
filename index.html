@@ -79,8 +79,9 @@ let cacheKey="";function cache(){if(!ready||!account)return;try{localStorage.set
 function toast(s){let el=$("#toast");el.textContent=s;el.style.display="block";clearTimeout(toastTimer);toastTimer=setTimeout(()=>el.style.display="none",4000)}
 function status(s){document.querySelectorAll(".sync-state").forEach(el=>el.textContent=s)}
 // Direct GitHub Pages → authenticated JSON API. No Google cookies or iframe.
-let authToken="", dfApiUrl="", dfConnecting=false;
+let authToken="", dfApiUrl="", dfConnecting=false, dfAuthKind="", dfDevicePending=false, dfDisconnecting=false;
 const DF_CONNECTION="df-api-prod-connection-v1";
+const DF_DEVICE_CONNECTION="df-api-prod-device-v2";
 const DF_PROD_ENDPOINT="https://script.google.com/macros/s/AKfycbxXkfDDWUwXXJi64Ewv-qyoVfUxmQw-CdpjUDa13F_UA7UH8v-9BoTSCNbXc9I36TcK/exec";
 function dfEndpoint(value){
  try{
@@ -89,15 +90,36 @@ function dfEndpoint(value){
  }catch{return ""}
 }
 function dfReadConnection(){
- try{const c=JSON.parse(sessionStorage.getItem(DF_CONNECTION)||"null");return c&&c.url===DF_PROD_ENDPOINT&&/^[a-f0-9]{96}$/.test(c.key)?c:null}catch{return null}
+ try{const c=JSON.parse(localStorage.getItem(DF_DEVICE_CONNECTION)||"null");if(c?.kind==="device"&&c.url===DF_PROD_ENDPOINT&&/^[a-f0-9]{96}$/.test(c.key))return c}catch{}
+ try{const c=JSON.parse(sessionStorage.getItem(DF_CONNECTION)||"null");return c&&c.url===DF_PROD_ENDPOINT&&/^[a-f0-9]{96}$/.test(c.key)?{...c,kind:"master"}:null}catch{return null}
 }
 function dfForgetConnection(){
  try{sessionStorage.removeItem(DF_CONNECTION)}catch{}
- authToken="";dfApiUrl="";
+ try{localStorage.removeItem(DF_DEVICE_CONNECTION)}catch{}
+ authToken="";dfApiUrl="";dfAuthKind="";
+}
+async function dfRememberDevice(){
+ if(!ready||dfAuthKind!=="master"||dfDevicePending)return;
+ dfDevicePending=true;
+ const original=authToken;
+ try{
+  // Do not issue a device token when persistent browser storage is disabled.
+  const probe=DF_DEVICE_CONNECTION+"-probe";localStorage.setItem(probe,"1");localStorage.removeItem(probe);
+  const r=await req("/api/device","POST");
+  if(!/^[a-f0-9]{96}$/.test(r.deviceKey)||!Number.isFinite(r.expiresAt)||r.expiresAt<=Date.now())throw Error("기기 인증 응답 오류");
+  if(!ready||authToken!==original)return;
+  try{localStorage.setItem(DF_DEVICE_CONNECTION,JSON.stringify({url:DF_PROD_ENDPOINT,key:r.deviceKey,kind:"device"}))}
+  catch(e){
+   authToken=r.deviceKey;try{await req("/api/device","DELETE")}catch{}finally{authToken=original}throw e;
+  }
+  authToken=r.deviceKey;dfAuthKind="device";
+  try{sessionStorage.removeItem(DF_CONNECTION)}catch{}
+ }catch(e){toast("이 기기의 로그인 유지 설정 실패 · 현재 탭은 계속 사용 가능합니다.")}
+ finally{dfDevicePending=false}
 }
 async function req(path,method="GET",body){
  if(dfApiUrl!==DF_PROD_ENDPOINT||!authToken)throw Object.assign(Error("운영 연결이 필요합니다."),{code:401});
- const timed=path==="/api/state"&&method==="GET",controller=timed?new AbortController():null;
+ const timed=(path==="/api/state"&&method==="GET")||path==="/api/device",controller=timed?new AbortController():null;
  let timeout;
  if(controller)timeout=setTimeout(()=>controller.abort(),20000);
  try{
@@ -121,7 +143,7 @@ async function req(path,method="GET",body){
 }
 function dfConnectionScreen(message=""){
  const gate=$("#pinGate");gate.style.display="grid";
- gate.innerHTML='<form class="gate-card" id="dfApiForm"><h2>Dayflow · 나의 일정</h2><p class="muted">운영 접속 키를 입력하세요.</p><label class="field">운영 접속 키<input id="dfApiKey" type="password" required autocomplete="off" placeholder="운영 초기화 시 발급된 키"></label><button class="primary" type="submit" id="dfConnect">연결</button><small id="dfApiError" role="status" class="danger">'+E(message)+'</small><small class="muted">접속 키는 현재 탭에만 저장됩니다.</small></form>';
+ gate.innerHTML='<form class="gate-card" id="dfApiForm"><h2>Dayflow · 나의 일정</h2><p class="muted">운영 접속 키를 입력하세요.</p><label class="field">운영 접속 키<input id="dfApiKey" type="password" required autocomplete="off" placeholder="운영 초기화 시 발급된 키"></label><button class="primary" type="submit" id="dfConnect">연결</button><small id="dfApiError" role="status" class="danger">'+E(message)+'</small><small class="muted">최초 인증 후 이 브라우저에서 로그인 상태가 유지됩니다. 공용 기기에서는 사용 후 설정에서 연결을 해제하세요.</small></form>';
  gate.querySelectorAll("input").forEach(x=>{x.style.textAlign="left";x.style.letterSpacing="normal";x.style.fontSize="14px";x.style.minWidth="0";x.style.width="100%"});
 
  $("#dfApiForm").addEventListener("submit",async e=>{
@@ -129,10 +151,10 @@ function dfConnectionScreen(message=""){
   const url=DF_PROD_ENDPOINT,key=$("#dfApiKey").value.trim().toLowerCase();
   if(!url||!/^[a-f0-9]{96}$/.test(key)){$("#dfApiError").textContent="96자리 운영 접속 키를 확인하세요.";return}
   dfConnecting=true;$("#dfConnect").disabled=true;$("#dfApiError").textContent="연결 중…";
-  dfApiUrl=url;authToken=key;dfPreviewEnabled=false;
+  dfApiUrl=url;authToken=key;dfAuthKind="master";dfPreviewEnabled=false;
   try{
    await boot();
-   if(ready){try{sessionStorage.setItem(DF_CONNECTION,JSON.stringify({url,key}))}catch{}gate.style.display="none";}
+   if(ready){try{sessionStorage.setItem(DF_CONNECTION,JSON.stringify({url,key}))}catch{}gate.style.display="none";await dfRememberDevice();}
    else if($("#dfApiError"))$("#dfApiError").textContent=dfApiLastError||"연결에 실패했습니다.";
   }finally{dfConnecting=false;if($("#dfConnect"))$("#dfConnect").disabled=false}
  });
@@ -141,13 +163,21 @@ let dfApiLastError="";
 async function guard(){
  const saved=dfReadConnection();
  if(!saved){dfConnectionScreen();return}
- dfApiUrl=saved.url;authToken=saved.key;
+ dfApiUrl=saved.url;authToken=saved.key;dfAuthKind=saved.kind;
  $("#pinGate").style.display="none";await boot();
- if(!ready)dfConnectionScreen(dfApiLastError);
+ if(ready)await dfRememberDevice();else if(!authToken)dfConnectionScreen(dfApiLastError);
 }
-function dfDisconnect(){
- if(dirty||saving){toast("저장 완료 후 연결을 해제하세요.");return}
- dfForgetConnection();ready=false;dfPreviewEnabled=false;dfClearPreview();app.innerHTML="";if(modal.open)modal.close();dfConnectionScreen();
+async function dfDisconnect(){
+ if(dfDisconnecting)return;
+ if(dirty||saving||dfDevicePending){toast("저장 또는 인증 완료 후 연결을 해제하세요.");return}
+ dfDisconnecting=true;ready=false;
+ try{
+  if(dfAuthKind==="device"){
+   try{const r=await req("/api/device","DELETE");if(r.revoked!==true)throw Error("연결 해제 확인 실패")}
+   catch(e){if(e.code!==401&&e.code!==403){ready=true;toast("연결 해제 실패 · 네트워크 확인 후 다시 시도하세요.");return}}
+  }
+  dfForgetConnection();dfPreviewEnabled=false;dfClearPreview();app.innerHTML="";if(modal.open)modal.close();dfConnectionScreen();
+ }finally{dfDisconnecting=false}
 }
 // Fast startup: a same-browser cached snapshot is a read-only preview, never a save source
 // until the server confirms the account and revision.
