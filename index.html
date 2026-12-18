@@ -1542,7 +1542,6 @@ body::after{
   opts.classList.add('df-event-options');const footer=save.closest('.actions');if(!footer)return;
   footer.classList.add('df-event-save-bar');save.textContent='일정 저장';
   const status=document.createElement('small');status.className='df-event-save-feedback';status.setAttribute('role','status');status.setAttribute('aria-live','polite');footer.prepend(status);
-  const inline=document.createElement('div');inline.className='df-event-time-save';inline.innerHTML='<button type="button" class="primary" data-action="save">시간 설정 · 일정 저장</button>';const endField=root.querySelector('#endTime')?.closest('.field');if(endField)endField.after(inline);else opts.appendChild(inline);
   for(const id of ['start','due','time','endTime','reminder']){const input=root.querySelector('#'+id);if(input)input.addEventListener('change',()=>{if(!pending)status.textContent='변경됨 · 일정 저장을 눌러 주세요.'})}
  };
  async function saveEvent(){
