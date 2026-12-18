@@ -1507,4 +1507,64 @@ body::after{
 #app .nav .df-settings-nav .sym,#app .mobile-nav .df-settings-nav .sym{background:transparent!important;color:inherit!important}
 @media(max-width:850px){#app>.mobile-nav>.df-settings-nav{display:flex!important;flex-direction:column;align-items:center;justify-content:center;min-height:44px}#app>.mobile-nav>.df-settings-nav>.label{display:none!important}}
 </style>
+
+<style id="df-event-time-save-20261218">
+#modalBody .df-event-options{box-sizing:border-box;min-width:0!important;max-width:100%!important;overflow-wrap:anywhere}
+#modalBody .df-event-options .formgrid{grid-template-columns:repeat(2,minmax(0,1fr));min-width:0!important;max-width:100%!important}
+#modalBody .df-event-options .field{min-width:0!important;max-width:100%!important;box-sizing:border-box}
+#modalBody .df-event-options input[type=time],#modalBody .df-event-options input[type=date]{display:block;box-sizing:border-box!important;width:100%!important;min-width:0!important;max-width:100%!important;min-height:44px;padding-inline:9px!important;text-align:left;overflow:hidden}
+#modalBody .df-event-options input[type=time]::-webkit-date-and-time-value,#modalBody .df-event-options input[type=date]::-webkit-date-and-time-value{min-width:0;text-align:left}
+#modalBody .df-event-time-save{display:flex;justify-content:flex-end;flex-wrap:wrap;gap:8px;margin:4px 0;min-width:0;grid-column:1/-1}
+#modalBody .df-event-time-save button{min-height:44px;max-width:100%;white-space:normal}
+#modalBody .df-event-save-bar{position:sticky!important;bottom:0!important;z-index:10!important;display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:flex-end;padding:10px 4px;margin:12px 0 0!important;background:#304160!important;border-top:1px solid #9aadd199;border-radius:10px;box-shadow:0 -5px 12px #17203339;max-width:100%;box-sizing:border-box}
+#modalBody .df-event-save-bar button{min-height:40px;max-width:100%;white-space:normal}
+#modalBody .df-event-save-feedback{flex:1 0 100%;white-space:normal;overflow-wrap:anywhere;color:#fff;line-height:1.4}
+#modalBody .df-event-save-feedback:empty{display:none}
+@media(max-width:850px){
+ #modal:has(.df-event-options){width:calc(100% - 16px)!important;max-width:calc(100% - 16px)!important;min-width:0!important;overflow-x:hidden!important;padding:12px!important}
+ #modalBody:has(.df-event-options),#modalBody .df-event-options{width:100%!important;min-width:0!important;max-width:100%!important;box-sizing:border-box}
+ #modalBody .df-event-options .formgrid{grid-template-columns:minmax(0,1fr)!important;gap:10px!important;width:100%!important}
+ #modalBody .df-event-options input[type=time],#modalBody .df-event-options input[type=date]{font-size:16px!important;-webkit-appearance:none;appearance:none}
+ #modalBody .df-event-time-save button{width:100%}
+ #modalBody .df-event-save-bar{padding-bottom:max(10px,env(safe-area-inset-bottom,0px));bottom:0}
+ #modalBody .df-event-save-bar button[data-action=save]{min-width:95px}
+}
+</style>
+<script id="df-event-time-save-script-20261218">
+(function(){
+ const prevEdit=edit,prevAction=action;let pending=false;
+ const pause=ms=>new Promise(r=>setTimeout(r,ms));
+ edit=async function(...args){
+  await prevEdit(...args);
+  if(!modal.open||editing?.type!=='event')return;
+  const root=document.getElementById('modalBody'),opts=root.querySelector('.df-edit-options'),save=root.querySelector('button[data-action="save"]');
+  if(!opts||!save||opts.classList.contains('df-event-options'))return;
+  opts.classList.add('df-event-options');const footer=save.closest('.actions');if(!footer)return;
+  footer.classList.add('df-event-save-bar');save.textContent='일정 저장';
+  const status=document.createElement('small');status.className='df-event-save-feedback';status.setAttribute('role','status');status.setAttribute('aria-live','polite');footer.prepend(status);
+  const inline=document.createElement('div');inline.className='df-event-time-save';inline.innerHTML='<button type="button" class="primary" data-action="save">시간 설정 · 일정 저장</button>';const endField=root.querySelector('#endTime')?.closest('.field');if(endField)endField.after(inline);else opts.appendChild(inline);
+  for(const id of ['start','due','time','endTime','reminder']){const input=root.querySelector('#'+id);if(input)input.addEventListener('change',()=>{if(!pending)status.textContent='변경됨 · 일정 저장을 눌러 주세요.'})}
+ };
+ async function saveEvent(){
+  if(pending||!modal.open||editing?.type!=='event')return;
+  const root=document.getElementById('modalBody'),footer=root.querySelector('.df-event-save-bar'),status=footer?.querySelector('.df-event-save-feedback');if(!footer||!status)return;
+  const buttons=[...root.querySelectorAll('button[data-action="save"]')];
+  pending=true;buttons.forEach(b=>b.disabled=true);
+  try{
+   if(!saveEdit(false))return;
+   const item=editing,expected={id:item.id,start:item.start||'',end:item.end||'',time:item.time||'',endTime:item.endTime||'',reminder:item.reminder||'없음'};
+   status.textContent='서버 저장 중…';clearTimeout(saveTimer);
+   const deadline=Date.now()+18000;while(saving&&Date.now()<deadline)await pause(120);
+   if(!saving&&ready&&dirty&&!conflict&&navigator.onLine){let timer;try{await Promise.race([sync(),new Promise(resolve=>{timer=setTimeout(resolve,18000)})])}finally{clearTimeout(timer)}}
+   if(!ready||dirty||saving||conflict){status.textContent=conflict?'수정 충돌 · 동기화 확인 필요':'서버 저장 미확인 · 연결 확인 후 다시 저장해 주세요.';toast(status.textContent);return}
+   status.textContent='서버 저장값 확인 중…';
+   const r=await req('/api/state','GET',{fresh:true});const stored=r?.state?.items?.find(x=>x.id===expected.id);
+   if(!dfStateResponseValid(r)||r.user!==account||!stored||['start','end','time','endTime','reminder'].some(k=>String(stored[k]||(k==='reminder'?'없음':''))!==String(expected[k]))){status.textContent='서버 저장값이 일치하지 않습니다. 다시 저장해 주세요.';toast(status.textContent);return}
+   if(footer.isConnected&&modal.open){status.textContent='저장 및 동기화 완료';close()}toast('일정 저장 · 동기화 완료');
+  }catch(e){status.textContent='서버 저장 확인 실패 · 다시 저장해 주세요.';toast(status.textContent)}
+  finally{pending=false;buttons.forEach(b=>b.disabled=false)}
+ }
+ action=function(a,v){if(a==='save'&&modal.open&&editing?.type==='event'&&document.querySelector('#modalBody .df-event-save-bar')){saveEvent();return}return prevAction(a,v)};
+})();
+</script>
 </body></html>
