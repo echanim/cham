@@ -1556,10 +1556,15 @@ body::after{
    const deadline=Date.now()+18000;while(saving&&Date.now()<deadline)await pause(120);
    if(!saving&&ready&&dirty&&!conflict&&navigator.onLine){let timer;try{await Promise.race([sync(),new Promise(resolve=>{timer=setTimeout(resolve,18000)})])}finally{clearTimeout(timer)}}
    if(!ready||dirty||saving||conflict){status.textContent=conflict?'수정 충돌 · 동기화 확인 필요':'서버 저장 미확인 · 연결 확인 후 다시 저장해 주세요.';toast(status.textContent);return}
-   status.textContent='서버 저장값 확인 중…';
-   const r=await req('/api/state','GET',{fresh:true});const stored=r?.state?.items?.find(x=>x.id===expected.id);
-   if(!dfStateResponseValid(r)||r.user!==account||!stored||['start','end','time','endTime','reminder'].some(k=>String(stored[k]||(k==='reminder'?'없음':''))!==String(expected[k]))){status.textContent='서버 저장값이 일치하지 않습니다. 다시 저장해 주세요.';toast(status.textContent);return}
+   const ackRevision=revision,ackAccount=account;
    if(footer.isConnected&&modal.open){status.textContent='저장 및 동기화 완료';close()}toast('일정 저장 · 동기화 완료');
+   // Verify the server's acknowledged write without blocking the editor.
+   void (async()=>{try{
+    const r=await req('/api/state','GET',{fresh:true});
+    if(!ready||dirty||account!==ackAccount||revision!==ackRevision||!dfStateResponseValid(r)||r.user!==ackAccount||String(r.revision)!==String(ackRevision))return;
+    const stored=r.state?.items?.find(x=>x.id===expected.id);
+    if(!stored||['start','end','time','endTime','reminder'].some(k=>String(stored[k]||(k==='reminder'?'없음':''))!==String(expected[k]))){toast('서버 저장값이 일치하지 않습니다. 일정을 다시 확인해 주세요.');}
+   }catch{/* The PUT was acknowledged; ordinary background sync can retry readback. */}})();
   }catch(e){status.textContent='서버 저장 확인 실패 · 다시 저장해 주세요.';toast(status.textContent)}
   finally{pending=false;buttons.forEach(b=>b.disabled=false)}
  }
