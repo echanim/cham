@@ -1546,26 +1546,35 @@ body::after{
  };
  async function saveEvent(){
   if(pending||!modal.open||editing?.type!=='event')return;
-  const root=document.getElementById('modalBody'),footer=root.querySelector('.df-event-save-bar'),status=footer?.querySelector('.df-event-save-feedback');if(!footer||!status)return;
+  if(!ready){toast('로그인 및 연결을 먼저 확인하세요.');return}
+  const root=document.getElementById('modalBody'),footer=root.querySelector('.df-event-save-bar'),feedback=footer?.querySelector('.df-event-save-feedback');if(!footer||!feedback)return;
   const buttons=[...root.querySelectorAll('button[data-action="save"]')];
   pending=true;buttons.forEach(b=>b.disabled=true);
   try{
    if(!saveEdit(false))return;
-   const item=editing,expected={id:item.id,start:item.start||'',end:item.end||'',time:item.time||'',endTime:item.endTime||'',reminder:item.reminder||'없음'};
-   status.textContent='서버 저장 중…';clearTimeout(saveTimer);
+   const item=editing,expected={id:item.id,start:item.start||'',end:item.end||'',time:item.time||'',endTime:item.endTime||'',reminder:item.reminder||'없음'},savedAccount=account;
+   const verify=async()=>{try{
+    if(!ready||dirty||saving||conflict||account!==savedAccount)return;
+    const ackRevision=revision,r=await req('/api/state','GET',{fresh:true});
+    if(!ready||dirty||account!==savedAccount||revision!==ackRevision||!dfStateResponseValid(r)||r.user!==savedAccount||String(r.revision)!==String(ackRevision))return;
+    const stored=r.state?.items?.find(x=>x.id===expected.id);
+    if(!stored||['start','end','time','endTime','reminder'].some(k=>String(stored[k]||(k==='reminder'?'없음':''))!==String(expected[k])))toast('서버 저장값이 일치하지 않습니다. 일정을 다시 확인해 주세요.');
+   }catch{/* Ordinary sync retries independently. */}};
+   // Only close optimistically once the unsent change is durably cached for this account.
+   const cached=dfReadCache(account),durable=cached?.dirty===true&&cached.revision===revision&&JSON.stringify(cached.state)===JSON.stringify(state);
+   if(durable){
+    if(footer.isConnected&&modal.open)close();
+    toast(conflict?'기기에 저장 · 수정 충돌 확인 필요':navigator.onLine?'기기에 저장 · 서버 동기화 중':'기기에 저장 · 오프라인 동기화 대기');
+    if(!saving&&ready&&dirty&&!conflict&&navigator.onLine){clearTimeout(saveTimer);void (async()=>{await sync();await verify()})()}
+    return;
+   }
+   // If browser storage is unavailable, wait for a real server acknowledgement instead.
+   feedback.textContent='기기 저장 불가 · 서버 저장 확인 중…';clearTimeout(saveTimer);
    const deadline=Date.now()+18000;while(saving&&Date.now()<deadline)await pause(120);
    if(!saving&&ready&&dirty&&!conflict&&navigator.onLine){let timer;try{await Promise.race([sync(),new Promise(resolve=>{timer=setTimeout(resolve,18000)})])}finally{clearTimeout(timer)}}
-   if(!ready||dirty||saving||conflict){status.textContent=conflict?'수정 충돌 · 동기화 확인 필요':'서버 저장 미확인 · 연결 확인 후 다시 저장해 주세요.';toast(status.textContent);return}
-   const ackRevision=revision,ackAccount=account;
-   if(footer.isConnected&&modal.open){status.textContent='저장 및 동기화 완료';close()}toast('일정 저장 · 동기화 완료');
-   // Verify the server's acknowledged write without blocking the editor.
-   void (async()=>{try{
-    const r=await req('/api/state','GET',{fresh:true});
-    if(!ready||dirty||account!==ackAccount||revision!==ackRevision||!dfStateResponseValid(r)||r.user!==ackAccount||String(r.revision)!==String(ackRevision))return;
-    const stored=r.state?.items?.find(x=>x.id===expected.id);
-    if(!stored||['start','end','time','endTime','reminder'].some(k=>String(stored[k]||(k==='reminder'?'없음':''))!==String(expected[k]))){toast('서버 저장값이 일치하지 않습니다. 일정을 다시 확인해 주세요.');}
-   }catch{/* The PUT was acknowledged; ordinary background sync can retry readback. */}})();
-  }catch(e){status.textContent='서버 저장 확인 실패 · 다시 저장해 주세요.';toast(status.textContent)}
+   if(!ready||dirty||saving||conflict){feedback.textContent=conflict?'수정 충돌 · 동기화 확인 필요':'서버 저장 미확인 · 연결 확인 후 다시 저장해 주세요.';toast(feedback.textContent);return}
+   if(footer.isConnected&&modal.open)close();toast('일정 저장 · 동기화 완료');void verify();
+  }catch(e){feedback.textContent='저장 확인 실패 · 다시 저장해 주세요.';toast(feedback.textContent)}
   finally{pending=false;buttons.forEach(b=>b.disabled=false)}
  }
  action=function(a,v){if(a==='save'&&modal.open&&editing?.type==='event'&&document.querySelector('#modalBody .df-event-save-bar')){saveEvent();return}return prevAction(a,v)};
